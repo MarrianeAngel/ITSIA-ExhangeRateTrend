@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Exchange Rate Trend with fawazahmed API</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body {
+      font-family: 'Segoe UI', Arial, sans-serif;
+      background: linear-gradient(135deg, #fbc2eb, #a6c1ee);
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      animation: gradientShift 8s ease infinite alternate;
+    }
+    @keyframes gradientShift {
+      0% { background: linear-gradient(135deg, #fbc2eb, #a6c1ee); }
+      100% { background: linear-gradient(135deg, #a1c4fd, #c2e9fb); }
+    }
+    .container {
+      background: #fff;
+      padding: 2em 2.5em;
+      border-radius: 20px;
+      box-shadow: 0 6px 24px rgba(0,0,0,0.15);
+      max-width: 600px;
+      width: 100%;
+      text-align: center;
+    }
+    h1 {
+      font-size: 1.6em;
+      color: #5a189a;
+      margin-bottom: 1em;
+    }
+    label {
+      font-weight: 600;
+      color: #6b46c1;
+      margin-bottom: 0.3em;
+      display: block;
+    }
+    select, button {
+      padding: 0.6em 1em;
+      border-radius: 10px;
+      border: 1px solid #cbd5e1;
+      margin-bottom: 1em;
+      font-size: 1em;
+      width: 100%;
+    }
+    button {
+      background: linear-gradient(135deg, #7f5af0, #f687b3);
+      color: #fff;
+      font-weight: 700;
+      cursor: pointer;
+      border: none;
+      padding: 0.7em 1.4em;
+      transition: background 0.3s ease;
+    }
+    button:hover {
+      background: linear-gradient(135deg, #5a189a, #d946ef);
+    }
+    .spinner {
+      margin: 1em auto;
+      border: 4px solid #e2e8f0;
+      border-top: 4px solid #7f5af0;
+      border-radius: 50%;
+      width: 34px;
+      height: 34px;
+      animation: spin 1s linear infinite;
+      display: inline-block;
+    }
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+    .success {
+      color: #38a169;
+      margin-top: 1em;
+      font-weight: 600;
+    }
+    .error {
+      color: #e53e3e;
+      margin-top: 1em;
+      font-weight: 600;
+    }
+    canvas {
+      margin-top: 1.5em;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>📈 Exchange Rate Trend (30 Days)</h1>
+    <div>
+      <label for="base">Base currency:</label>
+      <select id="base">
+        <option value="usd">USD</option>
+        <option value="eur">EUR</option>
+        <option value="gbp">GBP</option>
+        <option value="jpy">JPY</option>
+        <option value="php">PHP</option>
+        <!-- add more lowercase codes as needed -->
+      </select>
+    </div>
+    <div>
+      <label for="targets">Target currencies:</label>
+      <select id="targets" multiple size="4">
+        <option value="usd">USD</option>
+        <option value="eur">EUR</option>
+        <option value="gbp">GBP</option>
+        <option value="jpy">JPY</option>
+        <option value="php">PHP</option>
+      </select>
+    </div>
+    <button id="getTrend">Show Trend</button>
+    <div id="loader" style="display: none;"><span class="spinner"></span></div>
+    <div id="result"></div>
+    <canvas id="trendChart"></canvas>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script>
+    const btn = document.getElementById('getTrend');
+    const loader = document.getElementById('loader');
+    const resultDiv = document.getElementById('result');
+    const ctx = document.getElementById('trendChart').getContext('2d');
+    let chart;
+
+    btn.addEventListener('click', async () => {
+      const base = document.getElementById('base').value.toLowerCase();
+      const targets = Array.from(document.getElementById('targets').selectedOptions).map(o => o.value.toLowerCase());
+
+      if (targets.length === 0) {
+        resultDiv.innerHTML = '<div class="error">⚠️ Please select at least one target currency.</div>';
+        return;
+      }
+      if (targets.includes(base)) {
+        resultDiv.innerHTML = '<div class="error">⚠️ Target must not include base currency.</div>';
+        return;
+      }
+
+      loader.style.display = 'block';
+      resultDiv.innerHTML = '';
+
+      // get dates for last 30 days
+      const end = new Date();
+      const start = new Date();
+      start.setDate(end.getDate() - 30);
+
+      const dateList = [];
+      for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+        const iso = d.toISOString().split('T')[0];
+        dateList.push(iso);
+      }
+
+      // fetch for each date
+      const allRates = {};  // date => { currency: rate, ... }
+
+      try {
+        for (let date of dateList) {
+          const url = `https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@${date}/v1/currencies/${base}.json`;
+          const resp = await fetch(url);
+          const json = await resp.json();
+          if (!json || !json[base]) {
+            console.log('no data on', date, json);
+            continue;
+          }
+          allRates[date] = json[base];  
+          // json[base] gives object mapping currency codes to rates (ex: { "usd": 1, "eur": 0.93, ... })
+        }
+
+        loader.style.display = 'none';
+
+        const validDates = Object.keys(allRates).sort();
+        if (validDates.length === 0) {
+          resultDiv.innerHTML = '<div class="error">❌ No valid data fetched.</div>';
+          return;
+        }
+
+        const datasets = targets.map((cur, idx) => {
+          return {
+            label: cur.toUpperCase(),
+            data: validDates.map(d => {
+              const ratesOnDate = allRates[d];
+              return ratesOnDate ? ratesOnDate[cur] : null;
+            }),
+            borderColor: ["#7f5af0","#f687b3","#63b3ed","#c084fc","#38bdf8"][idx % 5],
+            backgroundColor: 'transparent',
+            tension: 0.3,
+            borderWidth: 2,
+          };
+        });
+
+        resultDiv.innerHTML = `<div class="success">✅ Showing trend: ${base.toUpperCase()} → ${targets.map(t=>t.toUpperCase()).join(', ')}</div>`;
+
+        if (chart) chart.destroy();
+        chart = new Chart(ctx, {
+          type: 'line',
+          data: {
+            labels: validDates,
+            datasets: datasets
+          },
+          options: {
+            responsive: true,
+            scales: {
+              x: { ticks: { color: '#4a5568' } },
+              y: { ticks: { color: '#4a5568' } }
+            },
+            plugins: {
+              legend: { labels: { color: '#333' } }
+            }
+          }
+        });
+      } catch (err) {
+        loader.style.display = 'none';
+        console.error(err);
+        resultDiv.innerHTML = `<div class="error">❌ Error: ${err.message}</div>`;
+      }
+    });
+  </script>
+</body>
+</html>
